@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>応援要請システム</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap');
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --orange:    #E8712A;
+    --orange-lt: #F59454;
+    --orange-bg: #FFF4ED;
+    --green:     #3D9E6A;
+    --green-bg:  #EDF7F2;
+    --bg:        #F7F8FA;
+    --surface:   #FFFFFF;
+    --border:    #E2E5EC;
+    --text:      #1A1D2E;
+    --muted:     #8A90A8;
+  }
+  html, body { height:100%; background:var(--bg); color:var(--text); font-family:'Noto Sans JP',sans-serif; -webkit-tap-highlight-color:transparent; overflow-x:hidden; }
+
+  /* ALERT */
+  #alert-overlay { display:none; position:fixed; inset:0; z-index:1000; background:var(--orange); flex-direction:column; align-items:center; justify-content:center; padding:32px; animation:fadeIn .3s ease; }
+  #alert-overlay.active { display:flex; }
+  @keyframes fadeIn { from{opacity:0} to{opacity:1} }
+  .alert-icon  { font-size:80px; animation:gentle-pulse 1.4s ease-in-out infinite alternate; }
+  @keyframes gentle-pulse { from{transform:scale(1)} to{transform:scale(1.08)} }
+  .alert-title { font-size:clamp(30px,7vw,56px); font-weight:900; letter-spacing:.04em; margin:10px 0 6px; color:#fff; }
+  .alert-from  { font-size:clamp(16px,3.5vw,22px); color:rgba(255,255,255,.9); margin-bottom:6px; }
+  .alert-meta  { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin-bottom:10px; }
+  .alert-chip  { font-size:clamp(16px,3vw,22px); font-weight:700; color:#fff; background:rgba(255,255,255,.25); border-radius:10px; padding:6px 18px; }
+  .alert-note  { font-size:clamp(14px,2.5vw,18px); color:rgba(255,255,255,.95); background:rgba(0,0,0,.12); border-radius:10px; padding:8px 18px; max-width:440px; text-align:center; margin-bottom:24px; word-break:break-all; }
+  .alert-dismiss { background:white; color:var(--orange); border:none; border-radius:14px; font-family:inherit; font-size:20px; font-weight:700; padding:16px 48px; cursor:pointer; box-shadow:0 4px 16px rgba(0,0,0,.15); }
+  .alert-dismiss:active { transform:scale(.97); }
+
+  /* LAYOUT */
+  #app { min-height:100%; display:flex; flex-direction:column; }
+  header { padding:20px 20px 14px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; background:var(--surface); }
+  .logo { font-size:18px; font-weight:700; letter-spacing:.03em; display:flex; align-items:center; gap:10px; color:var(--text); }
+  .logo-dot { width:10px; height:10px; border-radius:50%; background:var(--muted); flex-shrink:0; }
+  .logo-dot.online { background:var(--green); box-shadow:0 0 6px var(--green); animation:blink 2.5s ease-in-out infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.35} }
+  .device-badge { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:6px 12px; font-size:13px; color:var(--muted); }
+  .device-badge span { color:var(--text); font-weight:700; }
+  #conn-bar { text-align:center; font-size:13px; padding:8px; background:#FFF8E1; color:#B07D00; display:none; border-bottom:1px solid #FFE082; }
+  #conn-bar.show { display:block; }
+
+  /* SETUP */
+  #setup-screen { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:40px 20px; gap:22px; }
+  #setup-screen h2 { font-size:26px; font-weight:700; text-align:center; }
+  #setup-screen p  { color:var(--muted); text-align:center; line-height:1.7; font-size:15px; }
+  .name-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:10px; width:100%; max-width:520px; }
+  .name-btn { background:var(--surface); border:2px solid var(--border); border-radius:14px; color:var(--text); font-family:inherit; font-size:16px; font-weight:700; padding:18px 10px; cursor:pointer; text-align:center; }
+  .name-btn:active { background:var(--bg); border-color:var(--orange); }
+  .custom-row { display:flex; gap:10px; width:100%; max-width:520px; }
+  .custom-input { flex:1; background:var(--surface); border:2px solid var(--border); border-radius:12px; color:var(--text); font-family:inherit; font-size:16px; padding:13px 15px; outline:none; }
+  .custom-input:focus { border-color:var(--orange); }
+  .custom-input::placeholder { color:var(--muted); }
+  .btn-primary { background:var(--orange); border:none; border-radius:12px; color:#fff; font-family:inherit; font-size:16px; font-weight:700; padding:13px 22px; cursor:pointer; }
+
+  /* MAIN */
+  #main-screen { flex:1; display:none; flex-direction:column; padding:20px; gap:16px; }
+  #main-screen.visible { display:flex; }
+
+  /* カード共通 */
+  .card { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:16px 18px; }
+  .card-label { font-size:12px; color:var(--muted); letter-spacing:.07em; text-transform:uppercase; margin-bottom:12px; }
+
+  /* 人数 */
+  .count-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .count-btn { background:var(--bg); border:2px solid var(--border); border-radius:10px; color:var(--text); font-family:inherit; font-size:17px; font-weight:700; width:52px; height:52px; cursor:pointer; transition:all .15s; flex-shrink:0; }
+  .count-btn.selected { background:var(--orange-bg); border-color:var(--orange); color:var(--orange); }
+  .count-btn:active { transform:scale(.93); }
+  .count-custom { width:68px; height:52px; background:var(--bg); border:2px solid var(--border); border-radius:10px; color:var(--text); font-family:inherit; font-size:17px; font-weight:700; text-align:center; outline:none; }
+  .count-custom:focus { border-color:var(--orange); }
+  .count-unit { font-size:15px; color:var(--muted); }
+
+  /* 内容フレーズ */
+  .phrase-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(130px,1fr)); gap:8px; margin-bottom:10px; }
+  .phrase-btn { background:var(--bg); border:2px solid var(--border); border-radius:10px; color:var(--text); font-family:inherit; font-size:14px; font-weight:500; padding:10px 8px; cursor:pointer; text-align:center; line-height:1.4; transition:all .15s; }
+  .phrase-btn.selected { background:var(--orange-bg); border-color:var(--orange); color:var(--orange); font-weight:700; }
+  .phrase-btn:active { transform:scale(.95); }
+  .note-input { width:100%; background:var(--bg); border:2px solid var(--border); border-radius:10px; color:var(--text); font-family:inherit; font-size:15px; padding:11px 13px; outline:none; resize:none; }
+  .note-input:focus { border-color:var(--orange); }
+  .note-input::placeholder { color:var(--muted); }
+
+  /* 送信ボタン */
+  .help-btn-wrap { display:flex; justify-content:center; }
+  .help-btn { width:min(280px,100%); aspect-ratio:1; border-radius:50%; border:none; background:linear-gradient(135deg,var(--orange-lt),var(--orange)); box-shadow:0 6px 32px rgba(232,113,42,.35),0 0 0 12px rgba(232,113,42,.08); cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; transition:transform .12s,box-shadow .12s; }
+  .help-btn:active   { transform:scale(.93); box-shadow:0 2px 12px rgba(232,113,42,.3); }
+  .help-btn:disabled { opacity:.45; transform:none; }
+  .help-btn .btn-icon  { font-size:52px; line-height:1; }
+  .help-btn .btn-label { font-size:clamp(20px,4.5vw,28px); font-weight:900; color:white; letter-spacing:.05em; text-shadow:0 1px 6px rgba(0,0,0,.2); }
+  .help-btn .btn-sub   { font-size:13px; color:rgba(255,255,255,.8); }
+
+  /* ログ */
+  .status-empty { color:var(--muted); font-size:15px; text-align:center; padding:8px 0; }
+  .log-list { display:flex; flex-direction:column; gap:8px; }
+  .log-item { border-radius:12px; font-size:14px; overflow:hidden; }
+  .log-item.active-req   { background:var(--orange-bg); border:1px solid rgba(232,113,42,.35); }
+  .log-item.resolved-req { background:var(--green-bg);  border:1px solid rgba(61,158,106,.25); opacity:.7; }
+  .log-main { display:flex; align-items:center; gap:10px; padding:11px 13px; }
+  .log-dot { width:9px; height:9px; border-radius:50%; flex-shrink:0; }
+  .log-dot.active { background:var(--orange); box-shadow:0 0 5px var(--orange); animation:blink 1.2s ease-in-out infinite; }
+  .log-dot.done   { background:var(--green); }
+  .log-text { flex:1; font-weight:700; color:var(--text); }
+  .log-chips { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .chip { font-size:12px; font-weight:700; border-radius:6px; padding:2px 8px; white-space:nowrap; }
+  .chip-count   { background:var(--orange-bg); color:var(--orange); }
+  .chip-phrase  { background:#EEF2FF; color:#4B5EAA; }
+  .log-time { color:var(--muted); font-size:12px; white-space:nowrap; }
+  .log-note { padding:0 13px 10px; font-size:13px; color:var(--muted); word-break:break-all; }
+  .resolve-btn { background:var(--green); border:none; border-radius:8px; color:white; font-family:inherit; font-size:12px; font-weight:700; padding:5px 12px; cursor:pointer; white-space:nowrap; }
+  .resolve-btn:active { opacity:.8; }
+
+  footer { text-align:center; padding:14px; color:var(--muted); font-size:11px; border-top:1px solid var(--border); background:var(--surface); }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="logo">
+      <div class="logo-dot" id="conn-dot"></div>
+      応援要請システム
+    </div>
+    <div class="device-badge" style="display:flex;align-items:center;gap:8px;">
+      端末名：<span id="header-name">未設定</span>
+      <button onclick="changeName()" style="background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);font-family:inherit;font-size:12px;padding:3px 8px;cursor:pointer;">変更</button>
+    </div>
+  </header>
+  <div id="conn-bar">⚠️ Firebaseに接続できません。Wi-Fiを確認してください。</div>
+
+  <!-- SETUP -->
+  <div id="setup-screen">
+    <h2>この端末の名前を<br>選んでください</h2>
+    <p>ボタンを押すと全端末に通知が届きます。</p>
+    <div class="name-grid">
+      <button class="name-btn" onclick="setName(this.textContent)">撮影</button>
+      <button class="name-btn" onclick="setName(this.textContent)">救急</button>
+      <button class="name-btn" onclick="setName(this.textContent)">CT</button>
+      <button class="name-btn" onclick="setName(this.textContent)">本館MRI</button>
+      <button class="name-btn" onclick="setName(this.textContent)">北館MRI</button>
+      <button class="name-btn" onclick="setName(this.textContent)">核医学</button>
+      <button class="name-btn" onclick="setName(this.textContent)">放射線治療</button>
+    </div>
+    <div class="custom-row">
+      <input class="custom-input" id="custom-name" type="text" placeholder="または名前を入力…" maxlength="12">
+      <button class="btn-primary" onclick="setNameFromInput()">決定</button>
+    </div>
+  </div>
+
+  <!-- MAIN -->
+  <div id="main-screen">
+
+    <!-- 人数 -->
+    <div class="card">
+      <div class="card-label">👥 必要な人数</div>
+      <div class="count-row">
+        <button class="count-btn selected" onclick="selectCount(this,1)">1</button>
+        <button class="count-btn" onclick="selectCount(this,2)">2</button>
+        <button class="count-btn" onclick="selectCount(this,3)">3</button>
+        <button class="count-btn" onclick="selectCount(this,4)">4</button>
+        <button class="count-btn" onclick="selectCount(this,5)">5</button>
+        <input class="count-custom" id="count-custom" type="number" min="1" max="99" placeholder="他" oninput="selectCustomCount(this)">
+        <span class="count-unit">人</span>
+      </div>
+    </div>
+
+    <!-- 内容 -->
+    <div class="card">
+      <div class="card-label">📋 内容（任意）</div>
+      <div class="phrase-grid" id="phrase-grid">
+        <button class="phrase-btn" onclick="togglePhrase(this)">患者転倒・転落</button>
+        <button class="phrase-btn" onclick="togglePhrase(this)">急変対応</button>
+        <button class="phrase-btn" onclick="togglePhrase(this)">患者移送・介助</button>
+        <button class="phrase-btn" onclick="togglePhrase(this)">造影剤副作用</button>
+        <button class="phrase-btn" onclick="togglePhrase(this)">機器トラブル</button>
+        <button class="phrase-btn" onclick="togglePhrase(this)">検査準備</button>
+        <button class="phrase-btn" onclick="togglePhrase(this)">患者説明・対応</button>
+        <button class="phrase-btn" onclick="togglePhrase(this)">その他</button>
+      </div>
+      <textarea class="note-input" id="note-input" rows="2" placeholder="詳細があれば入力（任意）…" maxlength="100"></textarea>
+    </div>
+
+    <!-- 送信 -->
+    <div class="help-btn-wrap">
+      <button class="help-btn" id="help-btn" onclick="sendRequest()">
+        <div class="btn-icon">🔔</div>
+        <div class="btn-label">応援要請</div>
+        <div class="btn-sub">タップで全端末に通知</div>
+      </button>
+    </div>
+
+    <!-- ログ -->
+    <div class="card">
+      <div class="card-label">📋 要請ログ</div>
+      <div id="log-container"><div class="status-empty">読み込み中…</div></div>
+    </div>
+  </div>
+
+  <footer id="footer-area"></footer>
+</div>
+
+<!-- ALERT -->
+<div id="alert-overlay">
+  <div class="alert-icon">🔔</div>
+  <div id="alert-reminder-badge" style="display:none;background:rgba(255,255,255,0.25);color:white;border-radius:10px;padding:4px 16px;font-size:13px;font-weight:700;margin-bottom:6px;">🔁 3分経過・再通知</div>
+  <div class="alert-title" id="alert-title">応援要請</div>
+  <div class="alert-from" id="alert-from-text"></div>
+  <div class="alert-meta">
+    <span class="alert-chip" id="alert-count-text"></span>
+    <span class="alert-chip" id="alert-phrase-text" style="display:none"></span>
+  </div>
+  <div class="alert-note" id="alert-note-text" style="display:none"></div>
+  <button class="alert-dismiss" onclick="dismissAlert()">確認しました</button>
+</div>
+
+<script>
+var DB = "https://help-request-a3d5d-default-rtdb.firebaseio.com";
+var myName        = localStorage.getItem('myDeviceName') || '';
+var shownIds      = new Set(JSON.parse(sessionStorage.getItem('shownAlerts') || '[]'));
+var audioCtx      = null;
+var selectedCount = 1;
+var selectedPhrase = '';
+var REMINDER_MS   = 3 * 60 * 1000; // 3分
+var remindedIds   = new Set(); // リマインダー済みキーの記録
+
+window.addEventListener('DOMContentLoaded', function() {
+  if (myName) startMain();
+  document.getElementById('custom-name').addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') setNameFromInput();
+  });
+});
+
+function setName(name) { myName = name; localStorage.setItem('myDeviceName', name); startMain(); }
+function setNameFromInput() { var v = document.getElementById('custom-name').value.trim(); if (v) setName(v); }
+
+function startMain() {
+  document.getElementById('setup-screen').style.display = 'none';
+  document.getElementById('header-name').textContent = myName;
+  document.getElementById('main-screen').classList.add('visible');
+  document.getElementById('footer-area').textContent = 'Firebase接続中 | ' + myName;
+  setInterval(poll, 1500);
+  poll();
+}
+
+function changeName() {
+  // メイン画面を隠してセットアップ画面を再表示
+  document.getElementById('main-screen').classList.remove('visible');
+  document.getElementById('setup-screen').style.display = '';
+  document.getElementById('custom-name').value = '';
+}
+
+// 人数選択
+function selectCount(btn, count) {
+  selectedCount = count;
+  document.getElementById('count-custom').value = '';
+  var btns = document.querySelectorAll('.count-btn');
+  for (var i = 0; i < btns.length; i++) btns[i].classList.remove('selected');
+  btn.classList.add('selected');
+}
+function selectCustomCount(input) {
+  var v = parseInt(input.value, 10);
+  if (v > 0) {
+    selectedCount = v;
+    var btns = document.querySelectorAll('.count-btn');
+    for (var i = 0; i < btns.length; i++) btns[i].classList.remove('selected');
+  }
+}
+
+// フレーズ選択（トグル）
+function togglePhrase(btn) {
+  var already = btn.classList.contains('selected');
+  var all = document.querySelectorAll('.phrase-btn');
+  for (var i = 0; i < all.length; i++) all[i].classList.remove('selected');
+  if (!already) {
+    btn.classList.add('selected');
+    selectedPhrase = btn.textContent;
+  } else {
+    selectedPhrase = '';
+  }
+}
+
+// Firebase REST
+function poll() {
+  fetch(DB + '/requests.json')
+    .then(function(r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(function(data) {
+      setOnline(true);
+      var items = [];
+      if (data && typeof data === 'object') {
+        Object.keys(data).forEach(function(key) {
+          var v = data[key];
+          if (v) items.push({ key:key, from:v.from||'', timeStr:v.timeStr||'', timestamp:v.timestamp||0, count:v.count||1, phrase:v.phrase||'', note:v.note||'', resolved:!!v.resolved, resolvedBy:v.resolvedBy||'' });
+        });
+        items.sort(function(a,b){ return b.timestamp - a.timestamp; });
+      }
+      renderLog(items);
+      checkAlert(items);
+    })
+    .catch(function() { setOnline(false); });
+}
+
+function setOnline(ok) {
+  var dot = document.getElementById('conn-dot');
+  var bar = document.getElementById('conn-bar');
+  if (ok) { dot.classList.add('online'); bar.classList.remove('show'); }
+  else     { dot.classList.remove('online'); bar.classList.add('show'); }
+}
+
+function checkAlert(items) {
+  var now = Date.now();
+
+  for (var i = 0; i < items.length; i++) {
+    var r = items[i];
+
+    // ── 通常アラート（初回・自分以外）
+    if (!r.resolved && r.from !== myName && !shownIds.has(r.key)) {
+      shownIds.add(r.key);
+      sessionStorage.setItem('shownAlerts', JSON.stringify(Array.from(shownIds)));
+      showAlert(r, false);
+      break;
+    }
+
+    // ── リマインダー（未解決 & 3分経過 & まだリマインド未済）
+    if (!r.resolved
+        && r.from !== myName
+        && (now - (r.timestamp || 0)) >= REMINDER_MS
+        && !remindedIds.has(r.key)) {
+      remindedIds.add(r.key);
+      showAlert(r, true); // true = リマインダー
+      break;
+    }
+  }
+}
+
+function sendRequest() {
+  var btn = document.getElementById('help-btn');
+  btn.disabled = true;
+  setTimeout(function(){ btn.disabled = false; }, 5000);
+  var note = document.getElementById('note-input').value.trim();
+  fetch(DB + '/requests.json', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from:       myName,
+      timeStr:    new Date().toLocaleTimeString('ja-JP', {hour:'2-digit', minute:'2-digit'}),
+      timestamp:  Date.now(),
+      count:      selectedCount,
+      phrase:     selectedPhrase,
+      note:       note,
+      resolved:   false,
+      resolvedBy: null
+    })
+  })
+  .then(function(r){ if(r.ok) playChime(true); })
+  .catch(function(){ setOnline(false); });
+}
+
+function resolveRequest(key) {
+  fetch(DB + '/requests/' + key + '.json', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ resolved: true, resolvedBy: myName })
+  }).catch(function(){});
+}
+
+// 描画
+function renderLog(items) {
+  var c = document.getElementById('log-container');
+  if (!items.length) { c.innerHTML = '<div class="status-empty">まだ要請はありません</div>'; return; }
+  c.innerHTML = '<div class="log-list">' + items.slice(0,15).map(function(r) {
+    var chips = '<span class="chip chip-count">' + (r.count||1) + '人</span>';
+    if (r.phrase) chips += '<span class="chip chip-phrase">' + esc(r.phrase) + '</span>';
+    var noteHtml = r.note ? '<div class="log-note">📝 ' + esc(r.note) + '</div>' : '';
+    var resolvedInfo = r.resolved ? '<br><small style="color:var(--muted);font-size:11px;font-weight:400;">' + esc(r.resolvedBy||'?') + ' が対応</small>' : '';
+    return '<div class="log-item ' + (r.resolved?'resolved-req':'active-req') + '">' +
+      '<div class="log-main">' +
+        '<div class="log-dot ' + (r.resolved?'done':'active') + '"></div>' +
+        '<div class="log-text">' + esc(r.from) + resolvedInfo + '</div>' +
+        '<div class="log-chips">' + chips + '</div>' +
+        '<div class="log-time">' + esc(r.timeStr) + '</div>' +
+        (!r.resolved ? '<button class="resolve-btn" onclick="resolveRequest(\'' + r.key + '\')">対応済</button>' : '') +
+      '</div>' +
+      noteHtml +
+    '</div>';
+  }).join('') + '</div>';
+}
+
+function esc(s) {
+  return String(s||'').replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+}
+
+// アラート表示
+function showAlert(r, isReminder) {
+  // リマインダーかどうかでタイトルと色を変える
+  var overlay = document.getElementById('alert-overlay');
+  var titleEl = document.getElementById('alert-title');
+  if (isReminder) {
+    overlay.style.background = '#5C7AE8'; // 青系（再通知）
+    titleEl.textContent = '⚠️ 未対応：応援要請';
+  } else {
+    overlay.style.background = '';
+    titleEl.textContent = '応援要請';
+  }
+
+  document.getElementById('alert-from-text').textContent = esc(r.from) + ' より（' + (r.timeStr||'') + '）';
+  document.getElementById('alert-count-text').textContent = (r.count||1) + '人必要';
+
+  var phraseEl = document.getElementById('alert-phrase-text');
+  if (r.phrase) { phraseEl.textContent = r.phrase; phraseEl.style.display = ''; }
+  else          { phraseEl.style.display = 'none'; }
+
+  var noteEl = document.getElementById('alert-note-text');
+  if (r.note) { noteEl.textContent = '📝 ' + r.note; noteEl.style.display = ''; }
+  else        { noteEl.style.display = 'none'; }
+
+  // リマインダーバッジ
+  var badgeEl = document.getElementById('alert-reminder-badge');
+  if (isReminder) { badgeEl.style.display = ''; }
+  else            { badgeEl.style.display = 'none'; }
+
+  overlay.classList.add('active');
+  if (isReminder) { playReminder(); } else { playChime(false); }
+}
+function dismissAlert() {
+  document.getElementById('alert-overlay').classList.remove('active');
+}
+
+// 音
+function getCtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  return audioCtx;
+}
+function playChime(isSend) {
+  try {
+    var ctx = getCtx();
+    if (isSend) {
+      chimeNote(ctx, 523, 0,    0.12, 0.3);
+      chimeNote(ctx, 659, 0.22, 0.10, 0.3);
+    } else {
+      chimeNote(ctx, 523, 0,    0.15, 0.5);
+      chimeNote(ctx, 659, 0.3,  0.13, 0.5);
+      chimeNote(ctx, 784, 0.6,  0.15, 0.6);
+      chimeNote(ctx, 659, 1.0,  0.10, 0.6);
+    }
+  } catch(e) {}
+}
+function chimeNote(ctx, freq, delay, gain, dur) {
+  var osc = ctx.createOscillator(), env = ctx.createGain();
+  osc.connect(env); env.connect(ctx.destination);
+  osc.type = 'sine'; osc.frequency.value = freq;
+  var t = ctx.currentTime + delay;
+  env.gain.setValueAtTime(0, t);
+  env.gain.linearRampToValueAtTime(gain, t + 0.04);
+  env.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  osc.start(t); osc.stop(t + dur + 0.05);
+}
+
+// リマインダー音（少し強め・緊迫感のある3連音）
+function playReminder() {
+  try {
+    var ctx = getCtx();
+    // 通常チャイムより音量大・テンポ速め
+    [0, 0.3, 0.6, 1.1, 1.4, 1.7].forEach(function(d, i) {
+      var freq = (i % 2 === 0) ? 880 : 660;
+      chimeNote(ctx, freq, d, 0.28, 0.25);
+    });
+  } catch(e) {}
+}
+</script>
+</body>
+</html>
